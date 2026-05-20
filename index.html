@@ -87,10 +87,9 @@
     .nav-item.pj-nav.active{color:var(--pj);}
     .nav-item.reports-nav.active{color:var(--rose);}
     .nav-item.incomes-nav.active{color:var(--income);}
-    .nav-item.recon-nav.active{color:#5A9E8A;}
-    /* 7 items: compact */
-    .bottom-nav .nav-item{font-size:8.5px;padding:8px 1px 6px;}
-    .bottom-nav .nav-item svg{width:19px;height:19px;}
+    /* 6 items */
+    .bottom-nav .nav-item{font-size:9.5px;padding:10px 4px 8px;}
+    .bottom-nav .nav-item svg{width:21px;height:21px;}
 
     /* ── SECTION ── */
     .section{padding:16px 20px 0;}
@@ -584,6 +583,21 @@
     .inv-type-badge{font-size:10px;padding:2px 7px;border-radius:8px;font-weight:500;}
     .inv-amount{font-size:15px;font-weight:600;color:#6A8880;flex-shrink:0;}
     .inv-delete{position:absolute;top:8px;right:8px;background:none;border:none;color:var(--text-light);font-size:13px;cursor:pointer;padding:2px 4px;}
+
+    /* ── RECONCILIATION INLINE ── */
+    .recon-btn{
+      width:24px;height:24px;border-radius:50%;
+      border:1.5px solid var(--nude);
+      display:flex;align-items:center;justify-content:center;
+      cursor:pointer;flex-shrink:0;background:var(--surface);
+      font-size:11px;color:var(--text-light);transition:all .15s;
+    }
+    .recon-btn.ok{background:var(--income);border-color:var(--income);color:#FFF;}
+    .expense-edit-btn{
+      position:absolute;top:8px;right:28px;
+      background:none;border:none;color:var(--text-light);
+      font-size:13px;cursor:pointer;padding:2px 4px;
+    }
   </style>
 </head>
 <body>
@@ -684,13 +698,14 @@ function addInlineCategory(selectId){
 }
 
 function pmBadge(method, account, pixAccount){
-  if(!method||method==='credito') return '';
+  if(!method) return '';
   const p=PAYMENT_METHODS.find(m=>m.id===method);
   if(!p) return '';
   let accName='';
   if(account){ const a=getAccount(account); accName=a?a.name:account; }
   else if(pixAccount&&method==='pix'){ accName=pixAccount; }
   const extra=accName?` · ${accName}`:'';
+  if(method==='credito'&&!accName) return '';
   return `<span class="pm-badge">${p.icon} ${p.label}${extra}</span>`;
 }
 
@@ -721,6 +736,7 @@ let showOnlyPJ = false;
 let viewMonth = new Date().toISOString().slice(0,7);
 let chartInstance = null;
 let editingExpenseId = null;
+let editingIncomeId = null;
 
 // ═══════════════════════════════════════════════════════════
 // STORAGE
@@ -796,6 +812,7 @@ function closeModal(){
   ov.classList.remove('visible');
   setTimeout(()=>{ bs.classList.add('hidden'); ov.classList.add('hidden'); },280);
   editingExpenseId=null;
+  editingIncomeId=null;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -803,7 +820,7 @@ function closeModal(){
 // ═══════════════════════════════════════════════════════════
 function renderApp(){
   const app=document.getElementById('app');
-  const views={ dashboard:renderDashboard, incomes:renderIncomes, expenses:renderExpenses, cards:renderCards, pj:renderPJ, reports:renderReports, reconciliation:renderReconciliation };
+  const views={ dashboard:renderDashboard, incomes:renderIncomes, expenses:renderExpenses, cards:renderCards, pj:renderPJ, reports:renderReports };
   const navHTML=`
   <nav class="bottom-nav">
     ${navItem('dashboard','dashboard',`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>`,'Início')}
@@ -812,7 +829,6 @@ function renderApp(){
     ${navItem('cards','cards',`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/></svg>`,'Cartões')}
     ${navItem('pj','pj-nav',`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 7H4a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V9a2 2 0 00-2-2z"/><path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/><line x1="12" y1="12" x2="12" y2="16"/><line x1="10" y1="14" x2="14" y2="14"/></svg>`,'Clínica')}
     ${navItem('reports','reports-nav',`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="10"/><path d="M12 12L12 6"/><path d="M12 12L17 14.5"/><path d="M12 12L7.5 16"/></svg>`,'Visão')}
-    ${navItem('reconciliation','recon-nav',`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M2 8h20M8 21l4-4 4 4"/></svg>`,'Conciliar')}
   </nav>`;
 
   app.innerHTML=(views[currentView]||renderDashboard)()+navHTML;
@@ -1003,6 +1019,7 @@ function renderExpenses(){
             const cat=getCat(e.categoryId);
             const card=getCard(e.cardId);
             return `<div class="expense-item ${e.isPJ?'is-pj':''}">
+              <button class="recon-btn ${e.reconciled?'ok':''}" onclick="toggleExpenseReconciled('${e.id}')" title="${e.reconciled?'Conciliado — clique para desmarcar':'Marcar como conciliado'}">✓</button>
               <div class="cat-dot" style="background:${cat.color}20">${cat.icon}</div>
               <div class="expense-info">
                 <div class="expense-desc">${e.desc||'Sem descrição'}</div>
@@ -1012,11 +1029,13 @@ function renderExpenses(){
                   ${e.installments>1?`<span class="inst-badge">${e.installmentNum}/${e.installments}</span>`:''}
                   ${pmBadge(e.paymentMethod, e.account, e.pixAccount)}
                   ${e.isPJ?`<span class="pj-badge">🏥 Clínica PJ</span>`:''}
+                  ${e.reconciled?`<span style="font-size:9px;padding:2px 6px;border-radius:8px;background:var(--income-bg);color:var(--income);font-weight:600;border:1px solid var(--income-border)">✓ Conciliado</span>`:''}
                 </div>
               </div>
               <div class="expense-right">
                 <div class="expense-amount ${e.isPJ?'pj':''}">${fmt(e.amount)}</div>
               </div>
+              <button class="expense-edit-btn" onclick="openEditExpense('${e.id}')">✎</button>
               <button class="expense-delete" onclick="deleteExpense('${e.id}')">✕</button>
             </div>`;
           }).join('')
@@ -1183,33 +1202,34 @@ function copyPJReport(){
 // ═══════════════════════════════════════════════════════════
 // FORMS
 // ═══════════════════════════════════════════════════════════
-function openAddExpense(forcePJ=false){
+function openAddExpense(forcePJ=false, prefill=null){
   const today=new Date().toISOString().slice(0,10);
-  const cardOptions=state.cards.map(c=>`<option value="${c.id}">${c.name} ****${c.lastFour}</option>`).join('');
+  const defaultMethod=prefill?.paymentMethod||'credito';
+  const cardOptions=state.cards.map(c=>`<option value="${c.id}"${c.id===(prefill?.cardId||'')?'selected':''}>${c.name} ****${c.lastFour}</option>`).join('');
 
   const pmPills=PAYMENT_METHODS.map(p=>`
-    <button class="pm-pill ${p.id==='credito'?'active':''}" id="pm-${p.id}" type="button" onclick="onPaymentMethodChange('${p.id}')">
+    <button class="pm-pill ${p.id===defaultMethod?'active':''}" id="pm-${p.id}" type="button" onclick="onPaymentMethodChange('${p.id}')">
       ${p.icon}<br>${p.label}
     </button>`).join('');
 
   const instChips=INSTALLMENT_OPTIONS.map(n=>`
-    <button class="inst-chip ${n===1?'active':''}" id="inst-${n}" type="button" onclick="selectInstallment(${n})">${n}x</button>
+    <button class="inst-chip ${n===(prefill?.installments||1)?'active':''}" id="inst-${n}" type="button" onclick="selectInstallment(${n})">${n}x</button>
   `).join('');
 
   openSheet(`
   <div class="sheet-handle"></div>
   <div class="sheet-header">
-    <div class="sheet-title">Novo Lançamento</div>
+    <div class="sheet-title">${prefill?'Editar Lançamento':'Novo Lançamento'}</div>
     <button class="sheet-close" onclick="closeModal()">×</button>
   </div>
   <div class="sheet-body">
     <div class="form-group">
       <label class="form-label">Valor total (R$)</label>
-      <input id="f-amount" class="form-input" type="number" inputmode="decimal" placeholder="0,00" step="0.01" min="0" oninput="updateInstallmentPreview()" autofocus>
+      <input id="f-amount" class="form-input" type="number" inputmode="decimal" placeholder="0,00" step="0.01" min="0" value="${prefill?.amount||''}" oninput="updateInstallmentPreview()" autofocus>
     </div>
     <div class="form-group">
       <label class="form-label">Descrição</label>
-      <input id="f-desc" class="form-input" type="text" placeholder="Ex: Farmácia, Almoço...">
+      <input id="f-desc" class="form-input" type="text" placeholder="Ex: Farmácia, Almoço..." value="${prefill?.desc||''}">
     </div>
 
     <div class="form-group">
@@ -1227,10 +1247,10 @@ function openAddExpense(forcePJ=false){
       </div>
     </div>
 
-    <div id="section-account" class="slide-section hidden-section" style="max-height:100px">
+    <div id="section-account" class="slide-section" style="max-height:100px;opacity:1">
       <div class="form-group">
-        <label class="form-label">Conta de origem</label>
-        <select id="f-account" class="form-select" onfocus="this.dataset.prev=this.value" onchange="if(this.value==='__new__')addInlineAccount('f-account')">${accountSelectOpts()}</select>
+        <label class="form-label">Conta de origem / fatura</label>
+        <select id="f-account" class="form-select" onfocus="this.dataset.prev=this.value" onchange="if(this.value==='__new__')addInlineAccount('f-account')">${accountSelectOpts(prefill?.account||'')}</select>
       </div>
     </div>
 
@@ -1245,16 +1265,16 @@ function openAddExpense(forcePJ=false){
     <div class="form-row">
       <div class="form-group">
         <label class="form-label">Categoria</label>
-        <select id="f-cat" class="form-select" onfocus="this.dataset.prev=this.value" onchange="if(this.value==='__new__')addInlineCategory('f-cat')">${catSelectOpts(forcePJ?'cat_pj':'')}</select>
+        <select id="f-cat" class="form-select" onfocus="this.dataset.prev=this.value" onchange="if(this.value==='__new__')addInlineCategory('f-cat')">${catSelectOpts(prefill?.categoryId||(forcePJ?'cat_pj':''))}</select>
       </div>
       <div class="form-group">
         <label class="form-label">1ª cobrança</label>
-        <input id="f-date" class="form-input" type="date" value="${today}" onchange="updateInstallmentPreview()">
+        <input id="f-date" class="form-input" type="date" value="${prefill?.date||today}" onchange="updateInstallmentPreview()">
       </div>
     </div>
 
     <div class="form-group">
-      <button id="pj-btn" class="pj-toggle ${forcePJ?'on':''}" type="button" onclick="togglePJBtn()">
+      <button id="pj-btn" class="pj-toggle ${(forcePJ||(prefill?.isPJ))?'on':''}" type="button" onclick="togglePJBtn()">
         <span class="pj-toggle-icon">🏥</span>
         <span class="pj-toggle-text">
           Gasto da Clínica (PJ)
@@ -1279,11 +1299,11 @@ function openAddExpense(forcePJ=false){
         <input id="f-day" class="form-input" type="number" inputmode="numeric" min="1" max="31" placeholder="Ex: 10">
       </div>
     </div>
-    <button class="btn btn-primary" onclick="submitExpense()">Salvar Lançamento</button>
+    <button class="btn btn-primary" onclick="submitExpense()">${prefill?'Salvar Alterações':'Salvar Lançamento'}</button>
   </div>`);
 
-  // Init: credito is default — show card + installments
-  onPaymentMethodChange('credito');
+  // Init payment method state
+  onPaymentMethodChange(defaultMethod);
 }
 
 function togglePJBtn(){
@@ -1302,7 +1322,7 @@ function onPaymentMethodChange(method){
   const accountSection=document.getElementById('section-account');
   const showCard=method==='credito'||method==='debito';
   const showInst=method==='credito';
-  const showAccount=method!=='credito';
+  const showAccount=true;
   if(cardSection) cardSection.classList.toggle('hidden-section',!showCard);
   if(instSection) instSection.classList.toggle('hidden-section',!showInst);
   if(accountSection) accountSection.classList.toggle('hidden-section',!showAccount);
@@ -1345,7 +1365,7 @@ function submitExpense(){
   const isPJ=document.getElementById('pj-btn').classList.contains('on');
   const activeMethod=PAYMENT_METHODS.find(p=>document.getElementById('pm-'+p.id)?.classList.contains('active'));
   const paymentMethod=activeMethod?activeMethod.id:'credito';
-  const account=paymentMethod!=='credito'?(document.getElementById('f-account')?.value||''):'';
+  const account=document.getElementById('f-account')?.value||'';
   const installments=getSelectedInstallments();
 
   const isFixed=document.getElementById('fixed-btn')?.classList.contains('on')||false;
@@ -1353,6 +1373,21 @@ function submitExpense(){
 
   if(!amount||amount<=0){ showToast('⚠️ Informe um valor válido'); return; }
   if(!date&&!isFixed){ showToast('⚠️ Informe a data'); return; }
+
+  if(editingExpenseId){
+    const idx=state.expenses.findIndex(e=>e.id===editingExpenseId);
+    if(idx>=0){
+      state.expenses[idx]={
+        ...state.expenses[idx],
+        amount,desc,categoryId:catId,date,isPJ,paymentMethod,account,
+        cardId:cardId||state.expenses[idx].cardId,
+      };
+    }
+    editingExpenseId=null;
+    saveState();closeModal();renderApp();
+    showToast('✅ Lançamento atualizado!');
+    return;
+  }
 
   // Save as recurring fixed expense template
   if(isFixed){
@@ -1406,6 +1441,26 @@ function deleteExpense(id){
   if(!exp.installmentGroup&&!confirm('Remover este lançamento?')) return;
   state.expenses=state.expenses.filter(e=>e.id!==id);
   saveState(); renderApp();
+}
+
+function toggleExpenseReconciled(id){
+  const exp=state.expenses.find(e=>e.id===id);
+  if(!exp) return;
+  exp.reconciled=!exp.reconciled;
+  saveState(); renderApp();
+}
+function toggleIncomeReconciled(id){
+  const inc=state.incomes.find(i=>i.id===id);
+  if(!inc) return;
+  inc.reconciled=!inc.reconciled;
+  saveState(); renderApp();
+}
+
+function openEditExpense(id){
+  const exp=state.expenses.find(e=>e.id===id);
+  if(!exp) return;
+  editingExpenseId=id;
+  openAddExpense(exp.isPJ||false, exp);
 }
 
 function openAddCard(){
@@ -1665,6 +1720,7 @@ function renderIncomes(){
         : mes.map(inc=>{
             const cat=getIncomeCat(inc.categoryId);
             return `<div class="expense-item income-item">
+              <button class="recon-btn ${inc.reconciled?'ok':''}" onclick="toggleIncomeReconciled('${inc.id}')" title="${inc.reconciled?'Conciliado — clique para desmarcar':'Marcar como conciliado'}">✓</button>
               <div class="cat-dot" style="background:${cat.color}22">${cat.icon}</div>
               <div class="expense-info">
                 <div class="expense-desc">${inc.desc||cat.name}</div>
@@ -1672,11 +1728,13 @@ function renderIncomes(){
                   <span class="expense-date">${fmtDate(inc.date)}</span>
                   <span class="income-badge">↑ Entrada</span>
                   <span style="font-size:11px;color:var(--text-mid)">${cat.name}</span>
+                  ${inc.reconciled?`<span style="font-size:9px;padding:2px 6px;border-radius:8px;background:var(--income-bg);color:var(--income);font-weight:600;border:1px solid var(--income-border)">✓ Conciliado</span>`:''}
                 </div>
               </div>
               <div class="expense-right">
                 <div class="expense-amount income-amount">+${fmt(inc.amount)}</div>
               </div>
+              <button class="expense-edit-btn" onclick="openEditIncome('${inc.id}')">✎</button>
               <button class="expense-delete" onclick="deleteIncome('${inc.id}')">✕</button>
             </div>`;
           }).join('')
@@ -1687,26 +1745,27 @@ function renderIncomes(){
   ${renderFab()}`;
 }
 
-function openAddIncome(){
+function openAddIncome(prefill=null){
   const today=new Date().toISOString().slice(0,10);
-  const catOptions=state.incomeCategories.map(c=>`<option value="${c.id}">${c.icon} ${c.name}</option>`).join('');
+  const catOptions=state.incomeCategories.map(c=>`<option value="${c.id}"${c.id===(prefill?.categoryId||'')?'selected':''}>${c.icon} ${c.name}</option>`).join('');
+  const defaultPM=prefill?.paymentMethod||'pix';
   const pmOptions=PAYMENT_METHODS.filter(p=>['pix','transfer','dinheiro','credito'].includes(p.id))
-    .map(p=>`<option value="${p.id}">${p.icon} ${p.label}</option>`).join('');
+    .map(p=>`<option value="${p.id}"${p.id===defaultPM?'selected':''}>${p.icon} ${p.label}</option>`).join('');
 
   openSheet(`
   <div class="sheet-handle"></div>
   <div class="sheet-header">
-    <div class="sheet-title" style="color:var(--income)">💚 Nova Entrada</div>
+    <div class="sheet-title" style="color:var(--income)">💚 ${prefill?'Editar Entrada':'Nova Entrada'}</div>
     <button class="sheet-close" onclick="closeModal()">×</button>
   </div>
   <div class="sheet-body">
     <div class="form-group">
       <label class="form-label">Valor recebido (R$)</label>
-      <input id="inc-amount" class="form-input" type="number" inputmode="decimal" placeholder="0,00" step="0.01" min="0" autofocus style="border-color:var(--income-border)">
+      <input id="inc-amount" class="form-input" type="number" inputmode="decimal" placeholder="0,00" step="0.01" min="0" value="${prefill?.amount||''}" autofocus style="border-color:var(--income-border)">
     </div>
     <div class="form-group">
       <label class="form-label">Descrição</label>
-      <input id="inc-desc" class="form-input" type="text" placeholder="Ex: Pró-labore abril, Consulta...">
+      <input id="inc-desc" class="form-input" type="text" placeholder="Ex: Pró-labore abril, Consulta..." value="${prefill?.desc||''}">
     </div>
     <div class="form-row">
       <div class="form-group">
@@ -1715,14 +1774,14 @@ function openAddIncome(){
       </div>
       <div class="form-group">
         <label class="form-label">Data</label>
-        <input id="inc-date" class="form-input" type="date" value="${today}">
+        <input id="inc-date" class="form-input" type="date" value="${prefill?.date||today}">
       </div>
     </div>
     <div class="form-group">
       <label class="form-label">Forma de recebimento</label>
       <select id="inc-pm" class="form-select">${pmOptions}</select>
     </div>
-    <button class="btn" style="background:var(--income);color:#FFF" onclick="submitIncome()">Salvar Entrada</button>
+    <button class="btn" style="background:var(--income);color:#FFF" onclick="submitIncome()">${prefill?'Salvar Alterações':'Salvar Entrada'}</button>
   </div>`);
 }
 
@@ -1734,6 +1793,16 @@ function submitIncome(){
   const paymentMethod=document.getElementById('inc-pm').value;
   if(!amount||amount<=0){ showToast('⚠️ Informe o valor recebido'); return; }
   if(!date){ showToast('⚠️ Informe a data'); return; }
+  if(editingIncomeId){
+    const idx=state.incomes.findIndex(i=>i.id===editingIncomeId);
+    if(idx>=0){
+      state.incomes[idx]={...state.incomes[idx],amount,desc,categoryId,date,paymentMethod};
+    }
+    editingIncomeId=null;
+    saveState();closeModal();renderApp();
+    showToast('✅ Entrada atualizada!');
+    return;
+  }
   state.incomes.push({ id:uid(), amount, desc, categoryId, date, paymentMethod });
   saveState(); closeModal(); renderApp();
   showToast('💚 Entrada registrada!');
@@ -1743,6 +1812,13 @@ function deleteIncome(id){
   if(!confirm('Remover esta entrada?')) return;
   state.incomes=state.incomes.filter(i=>i.id!==id);
   saveState(); renderApp();
+}
+
+function openEditIncome(id){
+  const inc=state.incomes.find(i=>i.id===id);
+  if(!inc) return;
+  editingIncomeId=id;
+  openAddIncome(inc);
 }
 
 // ═══════════════════════════════════════════════════════════
